@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>إنجاز برو AI | المنصة المتكاملة</title>
+    
+    <!-- CSS & Fonts -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+    
+    <style>
+        body { 
+            font-family: 'Cairo', sans-serif; 
+            scroll-behavior: smooth; 
+            -webkit-tap-highlight-color: transparent;
+        }
+        .glass {
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+        .dark .glass {
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        .animate-float { animation: float 6s ease-in-out infinite; }
+        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-15px); } }
+        
+        .task-card { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .task-card:hover { transform: translateY(-5px); }
+        
+        /* Recharts RTL Fix */
+        .recharts-responsive-container { direction: ltr !important; }
+        
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #6366f1; border-radius: 10px; }
+        
+        .active-tab {
+            background: #6366f1;
+            color: white;
+            box-shadow: 0 10px 20px -5px rgba(99, 102, 241, 0.4);
+        }
+    </style>
+
+    <!-- Babel for in-browser JSX transformation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 transition-colors duration-500 overflow-x-hidden">
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useRef, useMemo } from 'https://esm.sh/react@18.2.0';
+        import ReactDOM from 'https://esm.sh/react-dom@18.2.0/client';
+        import { 
+            Plus, CheckCircle, Clock, Music, TrendingUp, Sun, Moon, 
+            Trash2, Zap, LayoutGrid, Target, BarChart3, Coffee, Brain, 
+            Trophy, Search, Activity, Upload, FileMusic, Sparkles, X, Play, Pause, Flame
+        } from 'https://esm.sh/lucide-react@0.244.0';
+        import { 
+            AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer 
+        } from 'https://esm.sh/recharts@2.12.7';
+        import { GoogleGenAI, Type } from "https://esm.sh/@google/genai@0.21.0";
+
+        const App = () => {
+            // --- States ---
+            const [tasks, setTasks] = useState(() => JSON.parse(localStorage.getItem('enjaz_vfinal_tasks') || '[]'));
+            const [profile, setProfile] = useState(() => JSON.parse(localStorage.getItem('enjaz_vfinal_profile') || JSON.stringify({
+                name: "المبدع", level: 1, xp: 0, totalCompleted: 0
+            })));
+            const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem('theme') === 'dark');
+            const [activeTab, setActiveTab] = useState('board');
+            const [isModalOpen, setIsModalOpen] = useState(false);
+            const [isPlaying, setIsPlaying] = useState(false);
+            const [searchTerm, setSearchTerm] = useState('');
+            const [aiAdvice, setAiAdvice] = useState({ brief: "جاري تحليل نمط إنتاجيتك...", focus: "تحميل" });
+            const [tempAudio, setTempAudio] = useState(null);
+
+            const audioRef = useRef(null);
+            const fileInputRef = useRef(null);
+
+            // --- AI Initialization ---
+            const ai = useMemo(() => new GoogleGenAI({ apiKey: window.process?.env?.API_KEY || '' }), []);
+
+            // --- Effects ---
+            useEffect(() => {
+                localStorage.setItem('enjaz_vfinal_tasks', JSON.stringify(tasks));
+                localStorage.setItem('enjaz_vfinal_profile', JSON.stringify(profile));
+                localStorage.setItem('theme', isDarkMode ? 'dark' : 'light');
+                document.documentElement.classList.toggle('dark', isDarkMode);
+            }, [tasks, profile, isDarkMode]);
+
+            // Alarm Engine
+            useEffect(() => {
+                const interval = setInterval(() => {
+                    const now = new Date();
+                    const currentStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+                    tasks.forEach(t => {
+                        if (!t.completed && t.time === currentStr && now.getSeconds() === 0) {
+                            alert(`🔔 تنبيه إنجاز: حان وقت تنفيذ "${t.title}"`);
+                        }
+                    });
+                }, 1000);
+                return () => clearInterval(interval);
+            }, [tasks]);
+
+            // Gemini Advice Engine
+            useEffect(() => {
+                const getAdvice = async () => {
+                    if (tasks.length === 0) {
+                        setAiAdvice({ brief: "ابدأ بإضافة مهامك وسأقوم بتزويدك بنصيحة ذكية يومية!", focus: "التخطيط" });
+                        return;
+                    }
+                    try {
+                        const taskNames = tasks.filter(t => !t.completed).map(t => t.title).join(", ");
+                        const response = await ai.models.generateContent({
+                            model: 'gemini-3-flash-preview',
+                            contents: `أنت مدرب إنتاجية. حلل هذه المهام: [${taskNames}]. قدم نصيحة واحدة قصيرة جداً ومهمة واحدة للتركيز عليها باللغة العربية. الرد بصيغة JSON.`,
+                            config: {
+                                responseMimeType: "application/json",
+                                responseSchema: {
+                                    type: Type.OBJECT,
+                                    properties: { brief: { type: Type.STRING }, focus: { type: Type.STRING } },
+                                    required: ["brief", "focus"]
+                                }
+                            }
+                        });
+                        setAiAdvice(JSON.parse(response.text));
+                    } catch (e) {
+                        setAiAdvice({ brief: "التركيز والهدوء هما مفتاحا النجاح الكبير اليوم.", focus: "المهمة القادمة" });
+                    }
+                };
+                const delay = setTimeout(getAdvice, 2000);
+                return () => clearTimeout(delay);
+            }, [tasks.length]);
+
+            // --- Handlers ---
+            const handleToggle = (id) => {
+                setTasks(prev => prev.map(t => {
+                    if (t.id === id) {
+                        const newStatus = !t.completed;
+                        if (newStatus) {
+                            // Play Reward
+                            const src = t.localAudio || t.songUrl;
+                            if (src && audioRef.current) {
+                                setIsPlaying(true);
+                                audioRef.current.src = src;
+                                audioRef.current.play().catch(() => setIsPlaying(false));
+                            }
+                            // Progress Profile
+                            setProfile(p => {
+                                let nxp = p.xp + 25;
+                                let nlvl = p.level;
+                                if (nxp >= 100) { nxp = 0; nlvl += 1; }
+                                return { ...p, xp: nxp, level: nlvl, totalCompleted: p.totalCompleted + 1 };
+                            });
+                        }
+                        return { ...t, completed: newStatus };
+                    }
+                    return t;
+                }));
+            };
+
+            const handleFileUpload = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (ev) => setTempAudio(ev.target.result);
+                    reader.readAsDataURL(file);
+                }
+            };
+
+            const filteredTasks = tasks.filter(t => t.title.toLowerCase().includes(searchTerm.toLowerCase()));
+
+            // --- Views ---
+            const MainBoard = () => (
+                <div className="grid lg:grid-cols-3 gap-10">
+                    <div className="lg:col-span-2 space-y-10">
+                        {/* AI Section */}
+                        <div className="bg-gradient-to-br from-indigo-600 to-purple-700 text-white p-10 rounded-[3rem] shadow-2xl relative overflow-hidden group">
+                            <div className="relative z-10 space-y-6">
+                                <div className="flex items-center gap-3">
+                                    <Brain size={32} />
+                                    <h3 className="text-2xl font-black">مدربك الذكي</h3>
+                                </div>
+                                <p className="text-2xl font-bold leading-relaxed">"{aiAdvice.brief}"</p>
+                                <div className="bg-white/20 backdrop-blur-md px-6 py-3 rounded-2xl font-black text-sm inline-block">الأولوية: {aiAdvice.focus}</div>
+                            </div>
+                            <div className="absolute -right-20 -bottom-20 opacity-10 group-hover:rotate-12 transition-all duration-1000"><Sparkles size={350} /></div>
+                        </div>
+
+                        {/* Tasks Section */}
+                        <div className="space-y-6">
+                            <div className="flex items-center justify-between px-4">
+                                <h3 className="text-2xl font-black flex items-center gap-3">مهام اليوم <Activity className="text-indigo-600" /></h3>
+                                <div className="flex items-center gap-2 glass p-2 px-4 rounded-xl shadow-sm">
+                                    <Search size={20} className="opacity-30" />
+                                    <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="بحث..." className="bg-transparent border-none outline-none font-bold w-24 lg:w-48" />
+                                </div>
+                            </div>
+                            <div className="space-y-4">
+                                {filteredTasks.length === 0 ? (
+                                    <div className="text-center py-20 glass rounded-[3rem] opacity-30 font-black text-xl border-dashed border-2 border-indigo-100">لا توجد مهام حالياً.</div>
+                                ) : (
+                                    filteredTasks.map(t => (
+                                        <div key={t.id} className={`task-card glass p-6 rounded-[2.5rem] flex items-center gap-6 shadow-lg border-white/20 ${t.completed ? 'opacity-40 grayscale scale-95' : ''}`}>
+                                            <button onClick={() => handleToggle(t.id)} className={`w-14 h-14 rounded-2xl border-4 flex items-center justify-center transition-all ${t.completed ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-200 dark:border-slate-700 hover:border-indigo-600'}`}>
+                                                {t.completed && <CheckCircle size={32} />}
+                                            </button>
+                                            <div className="flex-1">
+                                                <h4 className={`text-2xl font-black ${t.completed ? 'line-through' : ''}`}>{t.title}</h4>
+                                                <div className="flex flex-wrap gap-4 mt-2">
+                                                    <span className="flex items-center gap-2 text-sm font-bold opacity-50"><Clock size={16} /> {t.time || '--:--'}</span>
+                                                    <span className="bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 px-3 py-1 rounded-xl text-xs font-black uppercase tracking-widest">{t.priority}</span>
+                                                </div>
+                                            </div>
+                                            <button onClick={() => setTasks(tasks.filter(tk => tk.id !== t.id))} className="text-rose-500 p-4 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-3xl transition-all"><Trash2 size={24} /></button>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Side Stats */}
+                    <aside className="space-y-10">
+                        <div className="glass p-10 rounded-[3rem] shadow-xl border-indigo-50 dark:border-slate-800">
+                            <h3 className="text-2xl font-black mb-8 flex items-center gap-3"><Trophy className="text-amber-500" /> الإنجاز</h3>
+                            <div className="space-y-6 text-center">
+                                <div className="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-3xl shadow-inner">
+                                    <p className="font-bold opacity-50 mb-1">التقدم اليومي</p>
+                                    <h4 className="text-5xl font-black text-indigo-600">
+                                        {tasks.length > 0 ? Math.round((tasks.filter(t => t.completed).length / tasks.length) * 100) : 0}%
+                                    </h4>
+                                </div>
+                                <div className="bg-slate-50 dark:bg-slate-900/50 p-6 rounded-3xl shadow-inner">
+                                    <p className="font-bold opacity-50 mb-1">المهام المنجزة</p>
+                                    <h4 className="text-5xl font-black text-emerald-500">{profile.totalCompleted}</h4>
+                                </div>
+                            </div>
+                        </div>
+
+                        {isPlaying && (
+                            <div className="bg-indigo-600 text-white p-10 rounded-[3rem] shadow-2xl animate-float">
+                                <div className="flex items-center gap-4 mb-6"><Music size={32} /> <h4 className="text-2xl font-black">لحن النجاح!</h4></div>
+                                <p className="font-bold opacity-80 leading-relaxed italic">"أنت تبلي بلاءً حسناً.. استمتع بمكافأتك المسموعة الآن"</p>
+                                <button onClick={() => { setIsPlaying(false); audioRef.current?.pause(); }} className="mt-8 w-full bg-white/20 hover:bg-white/30 p-4 rounded-2xl font-black text-xl backdrop-blur-md transition-all">إيقاف الصوت</button>
+                            </div>
+                        )}
+                    </aside>
+                </div>
+            );
+
+            const Matrix = () => (
+                <div className="grid md:grid-cols-3 gap-8">
+                    {[
+                        { id: 'urgent-important', label: 'افعل الآن 🔥', color: 'bg-rose-500' },
+                        { id: 'important-not-urgent', label: 'جدول زمنياً 📅', color: 'bg-amber-500' },
+                        { id: 'routine', label: 'روتين يومي 💤', color: 'bg-blue-500' }
+                    ].map(q => (
+                        <div key={q.id} className="glass p-8 rounded-[3rem] h-[400px] overflow-y-auto custom-scrollbar border-t-8 border-indigo-600 shadow-xl">
+                            <h4 className="text-2xl font-black mb-6 flex items-center gap-3">
+                                <div className={`w-4 h-4 rounded-full ${q.color}`}></div> {q.label}
+                            </h4>
+                            <div className="space-y-3">
+                                {tasks.filter(t => t.priority === q.id).map(t => (
+                                    <div key={t.id} className="p-5 rounded-2xl bg-white/50 dark:bg-slate-900/50 font-bold border border-white/10 shadow-sm transition-all hover:bg-white dark:hover:bg-slate-800">
+                                        {t.title}
+                                    </div>
+                                ))}
+                                {tasks.filter(t => t.priority === q.id).length === 0 && <p className="text-center py-10 opacity-20 italic">القائمة فارغة.</p>}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            );
+
+            const Pomodoro = () => {
+                const [time, setTime] = useState(25 * 60);
+                const [active, setActive] = useState(false);
+                useEffect(() => {
+                    let itv;
+                    if (active && time > 0) itv = setInterval(() => setTime(t => t - 1), 1000);
+                    else if (time === 0) { setActive(false); alert("انتهى وقت التركيز!"); }
+                    return () => clearInterval(itv);
+                }, [active, time]);
+                const fmt = (s) => `${Math.floor(s/60).toString().padStart(2, '0')}:${(s%60).toString().padStart(2, '0')}`;
+                return (
+                    <div className="glass p-20 lg:p-28 rounded-[5rem] text-center shadow-2xl animate-float">
+                        <h2 className="text-5xl font-black mb-16">تركيز بومودورو 🧘</h2>
+                        <div className="text-[14rem] leading-none font-black font-mono tracking-tighter text-indigo-600 mb-16 select-none">{fmt(time)}</div>
+                        <div className="flex flex-col sm:flex-row justify-center gap-8">
+                            <button onClick={() => setActive(!active)} className="bg-indigo-600 text-white px-20 py-8 rounded-[3.5rem] font-black text-4xl shadow-2xl shadow-indigo-500/40 hover:scale-105 active:scale-95 transition-all">
+                                {active ? 'إيقاف مؤقت' : 'ابدأ الجلسة'}
+                            </button>
+                            <button onClick={() => { setActive(false); setTime(25 * 60); }} className="p-8 bg-slate-100 dark:bg-slate-800 rounded-[3.5rem] font-black text-xl hover:bg-rose-500 hover:text-white transition-all">إعادة</button>
+                        </div>
+                    </div>
+                );
+            };
+
+            const Analytics = () => {
+                const data = [
+                    { name: 'السبت', val: 30 }, { name: 'الأحد', val: 80 }, { name: 'الاثنين', val: 40 },
+                    { name: 'الثلاثاء', val: 95 }, { name: 'الأربعاء', val: 70 }, { name: 'الخميس', val: 85 }, { name: 'الجمعة', val: 20 }
+                ];
+                return (
+                    <div className="glass p-12 rounded-[4rem] shadow-2xl">
+                        <h3 className="text-3xl font-black mb-12 flex items-center gap-4"><BarChart3 className="text-indigo-600" /> تحليل الأداء الأسبوعي</h3>
+                        <div className="h-[450px] w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <AreaChart data={data}>
+                                    <defs>
+                                        <linearGradient id="colorVal" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="5%" stopColor="#6366f1" stopOpacity={0.4}/>
+                                            <stop offset="95%" stopColor="#6366f1" stopOpacity={0}/>
+                                        </linearGradient>
+                                    </defs>
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? '#334155' : '#e2e8f0'} />
+                                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 14, fontWeight: 'bold', fill: '#94a3b8' }} />
+                                    <YAxis hide />
+                                    <Tooltip contentStyle={{ borderRadius: '24px', border: 'none', boxShadow: '0 20px 50px rgba(0,0,0,0.1)', background: isDarkMode ? '#1e293b' : '#fff', color: isDarkMode ? '#fff' : '#000' }} />
+                                    <Area type="monotone" dataKey="val" stroke="#6366f1" strokeWidth={6} fillOpacity={1} fill="url(#colorVal)" />
+                                </AreaChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </div>
+                );
+            };
+
+            return (
+                <div className={`min-h-screen flex flex-col lg:flex-row-reverse ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
+                    <audio ref={audioRef} onEnded={() => setIsPlaying(false)} />
+                    
+                    {/* Sidebar */}
+                    <aside className="w-full lg:w-80 h-auto lg:h-screen lg:sticky top-0 glass z-50 p-6 flex flex-col border-l border-white/10 shadow-2xl">
+                        <div className="flex items-center gap-4 mb-12">
+                            <div className="bg-indigo-600 p-3 rounded-2xl text-white shadow-xl shadow-indigo-500/40 animate-pulse"><Zap size={28} /></div>
+                            <span className="text-2xl font-black tracking-tighter">إنجاز برو AI</span>
+                        </div>
+                        
+                        <nav className="flex-1 space-y-3 mb-8">
+                            {[
+                                { id: 'board', label: 'الرئيسية', icon: <LayoutGrid /> },
+                                { id: 'matrix', label: 'المصفوفة', icon: <Target /> },
+                                { id: 'pomodoro', label: 'بومودورو', icon: <Coffee /> },
+                                { id: 'analytics', label: 'التحليلات', icon: <TrendingUp /> }
+                            ].map(tab => (
+                                <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all ${activeTab === tab.id ? 'active-tab' : 'hover:bg-slate-100 dark:hover:bg-slate-800 opacity-60 hover:opacity-100'}`}>
+                                    {tab.icon} <span className="font-bold text-lg">{tab.label}</span>
+                                </button>
+                            ))}
+                        </nav>
+
+                        <div className="space-y-6 pt-6 border-t border-white/10">
+                            <div className="px-2">
+                                <div className="flex justify-between text-xs font-black mb-2 opacity-50"><span>مستوى {profile.level}</span><span>{profile.xp}%</span></div>
+                                <div className="h-3 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden shadow-inner">
+                                    <div className="h-full bg-gradient-to-r from-indigo-600 to-purple-600 transition-all duration-1000" style={{width: `${profile.xp}%`}}></div>
+                                </div>
+                            </div>
+                            <button onClick={() => setIsDarkMode(!isDarkMode)} className="w-full p-4 rounded-2xl bg-slate-100 dark:bg-slate-800 flex justify-center items-center transition-all hover:scale-105 active:scale-95 shadow-md">
+                                {isDarkMode ? <Sun className="text-amber-500" /> : <Moon className="text-indigo-600" />}
+                            </button>
+                        </div>
+                    </aside>
+
+                    {/* Main Content */}
+                    <main className="flex-1 p-6 lg:p-12 overflow-x-hidden">
+                        <header className="flex flex-col md:flex-row justify-between items-center gap-8 mb-16">
+                            <div>
+                                <h1 className="text-4xl lg:text-5xl font-black mb-2 tracking-tight">طابت أوقاتك، {profile.name} ✨</h1>
+                                <p className="text-xl opacity-50 font-medium">{new Date().toLocaleDateString('ar-SA', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+                            </div>
+                            <button onClick={() => setIsModalOpen(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white px-10 py-5 rounded-[2rem] font-black shadow-2xl shadow-indigo-500/30 transition-all hover:scale-105 active:scale-95 flex items-center gap-3">
+                                <Plus size={24} /> مهمة جديدة
+                            </button>
+                        </header>
+
+                        {activeTab === 'board' && <MainBoard />}
+                        {activeTab === 'matrix' && <Matrix />}
+                        {activeTab === 'pomodoro' && <Pomodoro />}
+                        {activeTab === 'analytics' && <Analytics />}
+                    </main>
+
+                    {/* Modal */}
+                    {isModalOpen && (
+                        <div className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-xl flex items-center justify-center p-6">
+                            <div className="w-full max-w-2xl glass p-10 lg:p-14 rounded-[4rem] shadow-2xl border border-white/20">
+                                <h2 className="text-4xl font-black flex items-center gap-4 mb-10"><Plus className="text-indigo-600" /> هدف جديد</h2>
+                                <form onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const fd = new FormData(e.target);
+                                    const newTask = {
+                                        id: Date.now().toString(),
+                                        title: fd.get('title'),
+                                        priority: fd.get('priority'),
+                                        time: fd.get('time'),
+                                        songUrl: fd.get('songUrl'),
+                                        localAudio: tempAudio,
+                                        completed: false
+                                    };
+                                    setTasks([newTask, ...tasks]);
+                                    setIsModalOpen(false);
+                                    setTempAudio(null);
+                                }} className="space-y-6">
+                                    <input name="title" required placeholder="ما الذي ستحققه الآن؟" className="w-full p-8 rounded-3xl bg-slate-100 dark:bg-slate-900 border-none outline-none font-black text-3xl shadow-inner transition-all focus:ring-4 focus:ring-indigo-500/20" />
+                                    <div className="grid md:grid-cols-2 gap-6">
+                                        <select name="priority" className="p-6 rounded-3xl bg-slate-100 dark:bg-slate-900 font-black text-xl border-none outline-none cursor-pointer">
+                                            <option value="urgent-important">🔥 عاجل وهام</option>
+                                            <option value="important-not-urgent">📅 هام وغير عاجل</option>
+                                            <option value="routine">💤 روتين يومي</option>
+                                        </select>
+                                        <div className="flex flex-col gap-2">
+                                            <label className="text-xs font-black opacity-40 px-4">توقيت المنبه</label>
+                                            <input name="time" type="time" className="p-6 rounded-3xl bg-slate-100 dark:bg-slate-900 font-black text-xl border-none" />
+                                        </div>
+                                    </div>
+                                    
+                                    <div className="space-y-4">
+                                        <label className="text-sm font-black opacity-60 block px-4">مكافأة الإنجاز (اختر ملفاً أو رابطاً)</label>
+                                        <div className="grid md:grid-cols-2 gap-6">
+                                            <input name="songUrl" placeholder="رابط MP3 خارجي..." className="p-6 rounded-3xl bg-slate-100 dark:bg-slate-900 font-bold border-none shadow-inner" />
+                                            <div className="relative">
+                                                <button type="button" onClick={() => fileInputRef.current?.click()} className="w-full p-6 rounded-3xl bg-indigo-50 dark:bg-slate-900 border-2 border-dashed border-indigo-500 text-indigo-600 font-black flex items-center justify-center gap-3 hover:bg-indigo-100 transition-all">
+                                                    <Upload size={20} /> {tempAudio ? 'تم الرفع ✅' : 'ارفع من جهازك'}
+                                                </button>
+                                                <input ref={fileInputRef} type="file" accept="audio/*" className="hidden" onChange={handleFileUpload} />
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex gap-4 pt-10">
+                                        <button type="submit" className="flex-1 bg-indigo-600 text-white py-8 rounded-[3rem] font-black text-3xl shadow-2xl shadow-indigo-500/40 hover:scale-105 active:scale-95 transition-all">تثبيت المهمة</button>
+                                        <button type="button" onClick={() => setIsModalOpen(false)} className="px-12 py-8 rounded-[3rem] border-4 border-slate-200 dark:border-slate-800 font-black text-2xl">إلغاء</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
